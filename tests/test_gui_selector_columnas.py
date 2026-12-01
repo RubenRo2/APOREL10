@@ -62,6 +62,35 @@ def test_unico_marca_la_primera_y_solo_admite_una(app):
     assert selector.text() == "c"
 
 
+def test_deshabilitar_conserva_la_seleccion_no_bloqueada(app):
+    selector = SelectorColumnas(multiple=False)
+    selector.establecer_opciones(["a", "b", "c"])
+    selector.seleccionar(["b"])
+
+    selector.deshabilitar_opciones(["a"])
+    assert selector.seleccionadas() == ["b"]
+    assert selector.text() == "b"
+
+
+def test_deshabilitar_desmarca_la_seleccion_bloqueada(app):
+    selector = SelectorColumnas(multiple=False)
+    selector.establecer_opciones(["a", "b", "c"])
+
+    selector.deshabilitar_opciones(["a"])
+    assert selector.seleccionadas() == []
+    assert selector.text() == "Seleccionar..."
+    assert not casillas(selector)[0].isEnabled()
+
+
+def test_deshabilitar_en_multiple_solo_desmarca_las_bloqueadas(app):
+    selector = SelectorColumnas(multiple=True)
+    selector.establecer_opciones(["a", "b", "c"])
+    selector.seleccionar(["a", "c"])
+
+    selector.deshabilitar_opciones(["a"])
+    assert selector.seleccionadas() == ["c"]
+
+
 def test_avisa_una_vez_por_cada_cambio(app):
     avisos = []
     unico = SelectorColumnas(multiple=False)
@@ -180,6 +209,17 @@ def test_validar_usa_la_seleccion_de_los_selectores(ventana):
 
     assert ventana.entradas == ["x", "z"]
     assert ventana.salida == "y"
+    assert ventana.boton_separar.isEnabled()
+
+
+def test_elegir_la_salida_antes_que_las_entradas(ventana):
+    ventana.selector_salida.seleccionar(["y"])
+    ventana.selector_entradas.seleccionar(["x"])
+    ventana.selector_entradas.seleccionar(["x", "z"])
+    ventana.validar_variables()
+
+    assert ventana.selector_salida.seleccionadas() == ["y"]
+    assert ventana.avisos == []
     assert ventana.boton_separar.isEnabled()
 
 

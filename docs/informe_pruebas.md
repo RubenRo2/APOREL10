@@ -21,7 +21,7 @@ Resultado de ejecutar el [plan de pruebas](plan_pruebas.md) sobre `dev` antes de
 - **CP-37:** se comprobó el aviso de la aplicación, no el del explorador de Windows.
 - **Archivos generados:** se crearon en una carpeta temporal en lugar de `C:\pruebas_aporel10`.
 
-El CONTRIBUTING pide que pruebe a mano la aplicación alguien que no haya implementado la historia. Por eso, antes de cerrar la release, una persona del equipo debe repetir a mano al menos CP-31, CP-36, CP-37 y CP-45 (apartado 5 del plan) y firmar la tabla del apartado 5.
+El CONTRIBUTING pide que pruebe a mano la aplicación alguien que no haya implementado la historia. Por eso, antes de cerrar la release, una persona del equipo debe repetir a mano al menos CP-31, CP-36, CP-37 y CP-45 (apartado 5 del plan) y firmar la tabla del apartado 6.
 
 ## 2. Resumen
 
@@ -95,14 +95,33 @@ Se hicieron 292 comprobaciones y fallaron 5, todas en CP-06 y CP-11. Los dos fal
   - Sale «Error de Selección» con el texto "Debe seleccionar al menos una columna de salida (target)" y **Separar datos** sigue desactivado.
   - Pasa lo mismo al añadir una segunda entrada después de haber elegido la salida.
 - **Causa probable:** `SelectorColumnas.deshabilitar_opciones` (`src/aporel10/gui.py`) desmarca todas las casillas de la salida, no solo las bloqueadas. Además, solo actualiza el texto del botón si la casilla desmarcada estaba bloqueada.
-- **Acción:**
-  1. Crear en Taiga, dentro de esta historia, una tarea de corrección.
-  2. Corregirla en una rama `fix/<numero>-salida-desmarcada`, creada desde `dev`, con una prueba unitaria que reproduzca el fallo.
-  3. Repetir CP-06, CP-10 y CP-11 en la subtarea #151.
+- **Corrección:** subtarea #151, rama `fix/151-salida-desmarcada`. `deshabilitar_opciones` solo desmarca las casillas bloqueadas que estaban marcadas. Se añadieron cuatro pruebas unitarias en `tests/test_gui_selector_columnas.py`, que fallaban antes de corregir.
+- **Estado:** corregido (apartado 5).
 
-## 5. Revisión manual y cierre
+## 5. Repetición tras la corrección
 
-Ejecución automatizada completa. Queda pendiente que una persona del equipo que no haya implementado las historias revise los casos indicados en el apartado 1.
+| Dato | Valor |
+| --- | --- |
+| Fecha | 01/12/2026 |
+| Versión probada | `dev` (`9d78439`) con la corrección de la rama `fix/151-salida-desmarcada` |
+| Entorno | El mismo del apartado 1 |
+| Pruebas unitarias | `uv run pytest`: 193 superadas |
+
+| Caso | Resultado | Observaciones |
+| --- | --- | --- |
+| CP-06 | Correcto | La salida sigue marcada con una y con dos entradas, y sale «Éxito» |
+| CP-10 | Correcto | |
+| CP-11 | Correcto | La salida sigue marcada después de elegir la entrada |
+
+Para comprobar que la corrección no rompe nada, se repitió también el resto del plan: los 45 casos son correctos y las 292 comprobaciones se cumplen.
+
+| Total | Correctos | Fallidos | No ejecutados |
+| --- | --- | --- | --- |
+| 45 | 45 | 0 | 0 |
+
+## 6. Revisión manual y cierre
+
+Ejecución automatizada completa y sin fallos. Queda pendiente que una persona del equipo que no haya implementado las historias revise los casos indicados en el apartado 1.
 
 | Caso | Ejecutado por | Fecha | Resultado |
 | --- | --- | --- | --- |
@@ -111,4 +130,4 @@ Ejecución automatizada completa. Queda pendiente que una persona del equipo que
 | CP-37 | | | |
 | CP-45 | | | |
 
-Los casos fallidos se repiten tras la corrección en la subtarea #151, que cierra este informe.
+Con F-01 corregido, el informe queda cerrado a falta de la revisión manual de esta tabla.

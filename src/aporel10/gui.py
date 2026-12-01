@@ -132,8 +132,10 @@ class SelectorColumnas(QPushButton):
         for nombre, casilla in self._casillas:
             habilitada = nombre not in bloqueada
             casilla.setEnabled(habilitada)
-            if not habilitada and casilla.isChecked():
-                desmarcada = True
+            if habilitada or not casilla.isChecked():
+                continue
+            desmarcada = True
+            # An exclusive group does not allow unchecking its active button
             if self._grupo is not None and not self._multiple:
                 self._grupo.setExclusive(False)
             casilla.blockSignals(True)
