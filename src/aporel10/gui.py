@@ -612,6 +612,7 @@ class VentanaPrincipal(QMainWindow):
         layout_principal.addLayout(fila_variables_separacion, stretch=0)
         layout_principal.addWidget(self.grupo_preprocesado, stretch=0)
         layout_principal.addWidget(self.grupo_modelo, stretch=0)
+        layout_principal.addStretch()
 
         # Secciones que necesitan datos: se ocultan con un modelo cargado,
         # porque el archivo del modelo no contiene datos.
@@ -722,48 +723,41 @@ class VentanaPrincipal(QMainWindow):
     def _crear_panel_modelo(self) -> None:
         """Construye el panel de resultados de la regresión lineal."""
         self.grupo_modelo = QGroupBox("Modelo de regresión lineal")
+        self.grupo_modelo.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
         layout_modelo = QVBoxLayout(self.grupo_modelo)
-        columna_resultados = QVBoxLayout()
+        layout_modelo.setSpacing(12)
 
-        # Botón de creación
-        self.boton_crear_modelo = QPushButton("Crear modelo")
-        self.boton_crear_modelo.setEnabled(False)
-        self.boton_guardar_modelo = QPushButton("Guardar modelo")
-        self.boton_guardar_modelo.setEnabled(False)
-        fila_botones = QHBoxLayout()
-        fila_botones.addWidget(self.boton_crear_modelo)
-        fila_botones.addWidget(self.boton_guardar_modelo)
-        fila_botones.addStretch()
-        columna_resultados.addLayout(fila_botones)
-
-        # Fórmula del modelo
+        # 1. Texto / fórmula del modelo primero
         self.etiqueta_formula = QLabel("No se ha creado ningún modelo.")
         self.etiqueta_formula.setWordWrap(True)
         self.etiqueta_formula.setTextFormat(Qt.TextFormat.PlainText)
         self.etiqueta_formula.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        columna_resultados.addWidget(self.etiqueta_formula)
+        layout_modelo.addWidget(self.etiqueta_formula)
 
-        # Descripción del modelo. Solo se puede editar con un modelo creado.
-        columna_resultados.addWidget(QLabel("Descripción (opcional):"))
-        self.texto_descripcion = QPlainTextEdit()
-        self.texto_descripcion.setPlaceholderText(
-            "Por ejemplo: en qué consiste el modelo y con qué propósito "
-            "se creó."
-        )
-        self.texto_descripcion.setFixedHeight(70)
-        self.texto_descripcion.setEnabled(False)
-        columna_resultados.addWidget(self.texto_descripcion)
+        # 2. Botones de acción justo debajo del texto
+        self.boton_crear_modelo = QPushButton("Crear modelo")
+        self.boton_crear_modelo.setEnabled(False)
+        self.boton_guardar_modelo = QPushButton("Guardar modelo")
+        self.boton_guardar_modelo.setEnabled(False)
 
-        # Tabla de métricas
+        fila_botones = QHBoxLayout()
+        fila_botones.addWidget(self.boton_crear_modelo)
+        fila_botones.addStretch()
+        layout_modelo.addLayout(fila_botones)
+
+        # 3. Bloque central: Métricas + Descripción (izq) | Predicción (der)
         self.tabla_metricas = QTableWidget(2, 3)
         self.tabla_metricas.setHorizontalHeaderLabels(
             ["Métrica", "Entrenamiento", "Test"]
         )
         self.tabla_metricas.verticalHeader().setVisible(False)
         self.tabla_metricas.verticalHeader().setDefaultSectionSize(
-            ALTO_FILA_METRICAS)
+            ALTO_FILA_METRICAS
+        )
         self.tabla_metricas.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
@@ -771,68 +765,109 @@ class VentanaPrincipal(QMainWindow):
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
         self.tabla_metricas.setFixedSize(
-            ANCHO_TABLA_METRICAS, ALTO_TABLA_METRICAS)
+            ANCHO_TABLA_METRICAS, ALTO_TABLA_METRICAS
+        )
         self._quitar_scroll(self.tabla_metricas)
 
         for fila, nombre in enumerate(("R²", "ECM")):
-            self.tabla_metricas.setItem(
-                fila, 0, QTableWidgetItem(nombre)
-            )
+            self.tabla_metricas.setItem(fila, 0, QTableWidgetItem(nombre))
             for columna in (1, 2):
                 valor = QTableWidgetItem("—")
-                # Right-aligned so the digits line up when comparing
                 valor.setTextAlignment(
                     Qt.AlignmentFlag.AlignRight
                     | Qt.AlignmentFlag.AlignVCenter
                 )
                 self.tabla_metricas.setItem(fila, columna, valor)
 
-                self.tabla_metricas.setItem(fila, columna, valor)
+        self.texto_descripcion = QPlainTextEdit()
+        self.texto_descripcion.setPlaceholderText(
+            "Por ejemplo: en qué consiste el modelo y con qué propósito "
+            "se creó."
+        )
+        self.texto_descripcion.setFixedWidth(ANCHO_TABLA_METRICAS)
+        self.texto_descripcion.setMinimumHeight(80)
+        self.texto_descripcion.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored
+        )
+        self.texto_descripcion.setEnabled(False)
 
-        # Predicción. Se habilita cuando hay un modelo creado o cargado.
+        # fila_guardar = QHBoxLayout()
+        # fila_guardar.addWidget(self.boton_guardar_modelo)
+        # fila_guardar.addStretch()
+
+        contenedor_izquierda = QWidget()
+        contenedor_izquierda.setFixedWidth(ANCHO_TABLA_METRICAS)
+        columna_izquierda = QVBoxLayout(contenedor_izquierda)
+        columna_izquierda.setContentsMargins(0, 0, 0, 0)
+        columna_izquierda.addWidget(self.tabla_metricas)
+        columna_izquierda.addSpacing(6)
+        columna_izquierda.addWidget(QLabel("Descripción (opcional):"))
+        columna_izquierda.addWidget(self.texto_descripcion, stretch=1)
+        columna_izquierda.addSpacing(4)
+        columna_izquierda.addWidget(
+            self.boton_guardar_modelo,
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+
         self.grupo_prediccion = QGroupBox("Predicción")
+        self.grupo_prediccion.setMinimumWidth(320)
+        self.grupo_prediccion.setMaximumWidth(440)
+        self.grupo_prediccion.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
         layout_prediccion = QVBoxLayout(self.grupo_prediccion)
         self.formulario_prediccion = QFormLayout()
         self.campos_prediccion: dict[str, QLineEdit] = {}
         self.boton_predecir = QPushButton("Realizar predicción")
         self.etiqueta_prediccion = QLabel("")
+        self.etiqueta_prediccion.setWordWrap(True)
         self.etiqueta_prediccion.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
+
+        fila_predecir = QHBoxLayout()
+        fila_predecir.addWidget(self.boton_predecir)
+        fila_predecir.addStretch()
+
         layout_prediccion.addLayout(self.formulario_prediccion)
-        layout_prediccion.addWidget(self.boton_predecir)
+        layout_prediccion.addLayout(fila_predecir)
         layout_prediccion.addWidget(self.etiqueta_prediccion)
         self.grupo_prediccion.setEnabled(False)
-        columna_resultados.addWidget(self.grupo_prediccion)
-        columna_resultados.addStretch()
 
         fila_resultados = QHBoxLayout()
-        fila_resultados.addWidget(self.tabla_metricas)
-        fila_resultados.addSpacing(15)
-        fila_resultados.addLayout(columna_resultados, stretch=1)
+        fila_resultados.addWidget(contenedor_izquierda)
+        fila_resultados.addSpacing(20)
+        fila_resultados.addWidget(
+            self.grupo_prediccion,
+            alignment=Qt.AlignmentFlag.AlignTop,
+        )
+        fila_resultados.addStretch()
+        layout_modelo.addLayout(fila_resultados)
 
-        # Gráfico integrado
+        # 4. Gráfico integrado y selectores
         self.figura_modelo = Figure(
             figsize=(7, 5.2),
             facecolor="#252525",
         )
         self.canvas_modelo = CanvasGrafica(self.figura_modelo)
         self.canvas_modelo.setMinimumHeight(ALTO_GRAFICO)
-        
         self.boton_vista_inicial = self.canvas_modelo.boton_reset
         self.boton_vista_inicial.setEnabled(False)
 
-        # Selector de visualización. Solo estará activo tras entrenar.
         self.combo_vista_modelo = ComboSinRueda()
-        self.combo_vista_modelo.addItem(
-            "Regresión por variable", "variable"
-        )
-        self.combo_vista_modelo.addItem(
-            "Reales vs. predichos", "predichos"
-        )
+        self.combo_vista_modelo.setMinimumWidth(170)
+        self.combo_vista_modelo.addItem("Regresión por variable", "variable")
+        self.combo_vista_modelo.addItem("Reales vs. predichos", "predichos")
         self.combo_vista_modelo.setEnabled(False)
 
         self.combo_variable_modelo = ComboSinRueda()
+        self.combo_variable_modelo.setMinimumWidth(170)
+        self.combo_variable_modelo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToContents
+        )
+        self.combo_variable_modelo.setToolTip(
+            "Disponible en 'Regresión por variable' con varias entradas"
+        )
         self.combo_variable_modelo.setEnabled(False)
         self.etiqueta_variable_modelo = QLabel("Variable de entrada:")
 
@@ -849,7 +884,6 @@ class VentanaPrincipal(QMainWindow):
         self.etiqueta_contexto_grafico = QLabel("")
         self.etiqueta_contexto_grafico.setWordWrap(True)
 
-        layout_modelo.addLayout(fila_resultados)
         layout_modelo.addWidget(self.contenedor_selector_grafico)
         layout_modelo.addWidget(self.etiqueta_contexto_grafico)
         layout_modelo.addWidget(self.canvas_modelo, stretch=1)
@@ -928,7 +962,13 @@ class VentanaPrincipal(QMainWindow):
                 border: 1px solid #555;
                 border-radius: 4px;
                 font-size: 11px;
+                padding: 3px 6px;
+                min-height: 20px;
                 outline: none;
+            }
+            QComboBox:disabled {
+                color: #777777;
+                border: 1px solid #444;
             }
 
             QComboBox QAbstractItemView {
