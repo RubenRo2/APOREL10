@@ -243,14 +243,31 @@ class CanvasGrafica(FigureCanvas):
         self._animacion_zoom.setInterval(INTERVALO_ANIMACION_MS)
         self._animacion_zoom.timeout.connect(self._avanzar_zoom)
 
-        self.boton_zoom = QPushButton("🔍", self)
+        self.barra_botones = QFrame(self)
+        self.barra_botones.setObjectName("barraBotonesGrafica")
+        layout_barra = QHBoxLayout(self.barra_botones)
+        layout_barra.setContentsMargins(6, 4, 6, 4)
+        layout_barra.setSpacing(6)
+
+        self.boton_reset = QPushButton("↺ Reset", self.barra_botones)
+        self.boton_reset.setObjectName("botonGrafica")
+        self.boton_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.boton_reset.setToolTip(
+            "Vista inicial (deshace el movimiento y el zoom)"
+        )
+        self.boton_reset.clicked.connect(self.restablecer_vista)
+
+        self.boton_zoom = QPushButton("🔍 Zoom", self.barra_botones)
         self.boton_zoom.setObjectName("botonZoomGrafica")
         self.boton_zoom.setCheckable(True)
-        self.boton_zoom.setFixedSize(36, 36)
         self.boton_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
         self.boton_zoom.setToolTip("Zoom desactivado (pulsa para activar)")
-        self.boton_zoom.setVisible(False)
         self.boton_zoom.toggled.connect(self.establecer_zoom_activo)
+
+        layout_barra.addWidget(self.boton_reset)
+        layout_barra.addWidget(self.boton_zoom)
+        self.barra_botones.adjustSize()
+        self.barra_botones.setVisible(False)
 
         self.mpl_connect("button_press_event", self._empezar_arrastre)
         self.mpl_connect("motion_notify_event", self._arrastrar)
@@ -265,14 +282,15 @@ class CanvasGrafica(FigureCanvas):
             ejes = self.figure.axes[0]
             self._vista_inicial = (ejes.get_xlim(), ejes.get_ylim())
             self.setCursor(Qt.CursorShape.OpenHandCursor)
-            self.boton_zoom.setVisible(True)
-            self.boton_zoom.raise_()
-            self._posicionar_boton_zoom()
+            self.barra_botones.adjustSize()
+            self.barra_botones.setVisible(True)
+            self.barra_botones.raise_()
+            self._posicionar_barra_botones()
         else:
             self._vista_inicial = None
             self.unsetCursor()
             self.establecer_zoom_activo(False)
-            self.boton_zoom.setVisible(False)
+            self.barra_botones.setVisible(False)
 
     def restablecer_vista(self) -> None:
         """Vuelve a la vista recordada."""
@@ -299,16 +317,16 @@ class CanvasGrafica(FigureCanvas):
             else "Zoom desactivado (pulsa para activar)"
         )
 
-    def _posicionar_boton_zoom(self) -> None:
-        """Coloca el botón de lupa en la esquina inferior derecha."""
-        margen = 14
-        x = self.width() - self.boton_zoom.width() - margen
-        y = self.height() - self.boton_zoom.height() - margen
-        self.boton_zoom.move(max(0, x), max(0, y))
+    def _posicionar_barra_botones(self) -> None:
+        """Coloca la barra de botones en la esquina superior derecha."""
+        margen_x = 14
+        margen_y = 10
+        x = self.width() - self.barra_botones.width() - margen_x
+        self.barra_botones.move(max(0, x), margen_y)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._posicionar_boton_zoom()
+        self._posicionar_barra_botones()
 
     def zoom_en_curso(self) -> bool:
         """Indica si la animación del zoom sigue avanzando."""
@@ -537,7 +555,7 @@ class VentanaPrincipal(QMainWindow):
 
         self.selector_entradas = SelectorColumnas(multiple=True)
         self.selector_salida = SelectorColumnas(multiple=False)
-        self.boton_validar = QPushButton("Validar variables")
+        self.boton_validar = QPushButton("Seleccionar variables")
 
         layout_variables.addWidget(QLabel("Entradas (Features):"))
         layout_variables.addWidget(self.selector_entradas)
@@ -603,7 +621,6 @@ class VentanaPrincipal(QMainWindow):
             grupo_separacion,
             self.grupo_preprocesado,
             self.boton_crear_modelo,
-            self.boton_vista_inicial,
             self.contenedor_selector_grafico,
             self.etiqueta_contexto_grafico,
             self.canvas_modelo,
@@ -713,14 +730,9 @@ class VentanaPrincipal(QMainWindow):
         self.boton_crear_modelo.setEnabled(False)
         self.boton_guardar_modelo = QPushButton("Guardar modelo")
         self.boton_guardar_modelo.setEnabled(False)
-        self.boton_vista_inicial = QPushButton("Vista inicial")
-        self.boton_vista_inicial.setToolTip(
-            "Deshace el movimiento y el zoom de la gráfica")
-        self.boton_vista_inicial.setEnabled(False)
         fila_botones = QHBoxLayout()
         fila_botones.addWidget(self.boton_crear_modelo)
         fila_botones.addWidget(self.boton_guardar_modelo)
-        fila_botones.addWidget(self.boton_vista_inicial)
         fila_botones.addStretch()
         columna_resultados.addLayout(fila_botones)
 
@@ -806,6 +818,9 @@ class VentanaPrincipal(QMainWindow):
         )
         self.canvas_modelo = CanvasGrafica(self.figura_modelo)
         self.canvas_modelo.setMinimumHeight(ALTO_GRAFICO)
+        
+        self.boton_vista_inicial = self.canvas_modelo.boton_reset
+        self.boton_vista_inicial.setEnabled(False)
 
         # Selector de visualización. Solo estará activo tras entrenar.
         self.combo_vista_modelo = ComboSinRueda()
@@ -844,8 +859,6 @@ class VentanaPrincipal(QMainWindow):
         self.boton_cargar.clicked.connect(self.elegir_archivo)
         self.boton_cargar_modelo.clicked.connect(self.elegir_modelo_gui)
         self.boton_guardar_modelo.clicked.connect(self.guardar_modelo_gui)
-        self.boton_vista_inicial.clicked.connect(
-            self.canvas_modelo.restablecer_vista)
         self.boton_validar.clicked.connect(self.validar_variables)
         self.boton_separar.clicked.connect(self.separar)
         self.boton_aplicar.clicked.connect(self.aplicar_preprocesado_gui)
@@ -989,20 +1002,30 @@ class VentanaPrincipal(QMainWindow):
             QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
                 background: none;
             }
-            QPushButton#botonZoomGrafica {
-                border-radius: 18px;
-                padding: 0px;
-                font-size: 16px;
-                background-color: rgba(45, 45, 45, 220);
-                border: 1px solid #666666;
+            QFrame#barraBotonesGrafica {
+                background-color: #333333;
+                border: 1px solid #777777;
+                border-radius: 5px;
             }
+            QPushButton#botonGrafica,
+            QPushButton#botonZoomGrafica {
+                background-color: transparent;
+                color: white;
+                border: 1px solid transparent;
+                border-radius: 4px;
+                padding: 3px 8px;
+                font-size: 12px;
+            }
+            QPushButton#botonGrafica:hover,
             QPushButton#botonZoomGrafica:hover {
-                background-color: rgba(70, 70, 70, 240);
+                background-color: #4a4a4a;
                 border: 1px solid #8ab4f8;
+                color: #8ab4f8;
             }
             QPushButton#botonZoomGrafica:checked {
                 background-color: #2b4c7e;
-                border: 2px solid #8ab4f8;
+                border: 1px solid #8ab4f8;
+                color: white;
             }
 
         """)
@@ -1734,6 +1757,7 @@ class VentanaPrincipal(QMainWindow):
             ejes.set_title(
                 f"Efecto de {grafico['eje_x']} sobre {grafico['eje_y']}",
                 color="#e0e0e0",
+                pad=36,
             )
 
             ejes.scatter(
@@ -1769,7 +1793,11 @@ class VentanaPrincipal(QMainWindow):
 
         else:
 
-            ejes.set_title("Valores reales vs. predichos", color="#e0e0e0")
+            ejes.set_title(
+                "Valores reales vs. predichos",
+                color="#e0e0e0",
+                pad=36,
+                )
 
             ejes.scatter(
                 grafico["train_real"],
@@ -1833,7 +1861,8 @@ class VentanaPrincipal(QMainWindow):
             loc="lower left",
             bbox_to_anchor=(0, 1.01),
             borderaxespad=0,
-            ncols=3,
+            ncols=4,
+            fontsize=9,
             facecolor="#333333",
             edgecolor="#777777",
             labelcolor="white",
