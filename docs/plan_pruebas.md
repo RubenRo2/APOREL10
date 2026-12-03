@@ -539,7 +539,7 @@ Los casos CP-23 a CP-27 parten de: Abrir → Cargar `housing.csv` → Selecciona
 - **Resultado esperado:**
   - Sale «Modelo creado» con el texto "El modelo de regresión lineal se ha creado correctamente."
   - Con los tres archivos, la fórmula y las métricas son las del modelo simple (apartado 3) y debajo se lee «Entradas: median_income  ·  Salida: median_house_value».
-  - El gráfico inicial se titula «Valores reales vs. predichos», con los ejes «Valor real» y «Valor predicho», y su leyenda es: Entrenamiento, Test, Predicción perfecta y Tendencia de predicciones (test). **Variable de entrada:** está desactivado.
+  - El gráfico inicial se titula «Valores reales vs. predichos», con los ejes «Valor real» y «Valor predicho», y su leyenda es: Entrenamiento, Test y Predicción perfecta. **Variable de entrada:** está desactivado.
   - En el paso 2, el título pasa a «Efecto de median_income sobre median_house_value», la leyenda incluye «Recta condicional del modelo» y **Variable de entrada:** sigue desactivado.
 
 #### CP-30. Modelo múltiple y vistas del gráfico
