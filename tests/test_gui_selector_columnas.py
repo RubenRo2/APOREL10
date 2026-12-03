@@ -254,6 +254,30 @@ def test_limpiar_interfaz_vacia_los_selectores(ventana):
     assert casillas(ventana.selector_salida) == []
     assert not ventana.selector_entradas.isEnabled()
     assert not ventana.selector_salida.isEnabled()
+    assert not ventana.boton_validar.isEnabled()
+
+
+def test_seleccionar_variables_solo_con_datos_cargados(app, ventana):
+    assert ventana.boton_validar.isEnabled()
+
+    nueva = VentanaPrincipal()
+    assert not nueva.boton_validar.isEnabled()
+    nueva.close()
+
+
+def test_pasos_numerados_en_orden(app):
+    ventana = VentanaPrincipal()
+    titulos = [
+        ventana.grupo_carga.title(),
+        ventana.grupo_variables.title(),
+        ventana.grupo_separacion.title(),
+        ventana.grupo_preprocesado.title(),
+        ventana.grupo_modelo.title(),
+    ]
+    ventana.close()
+
+    assert [titulo.split(".")[0] for titulo in titulos] == [
+        "1", "2", "3", "4", "5"]
 
 
 def abrir_menu(selector):

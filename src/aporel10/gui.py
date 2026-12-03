@@ -542,13 +542,17 @@ class VentanaPrincipal(QMainWindow):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.tabla.setMinimumHeight(300)
 
-        fila_carga = QHBoxLayout()
+        self.grupo_carga = QGroupBox("1. Cargar datos")
+        self.grupo_carga.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        fila_carga = QHBoxLayout(self.grupo_carga)
         fila_carga.addWidget(self.boton_cargar)
         fila_carga.addWidget(self.boton_cargar_modelo)
         fila_carga.addWidget(self.etiqueta_ruta, stretch=1)
 
         # 2º Selección de variables
-        grupo_variables = QGroupBox("Selección de Variables")
+        grupo_variables = QGroupBox("2. Seleccionar columnas")
+        self.grupo_variables = grupo_variables
         grupo_variables.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout_variables = QHBoxLayout(grupo_variables)
@@ -556,6 +560,8 @@ class VentanaPrincipal(QMainWindow):
         self.selector_entradas = SelectorColumnas(multiple=True)
         self.selector_salida = SelectorColumnas(multiple=False)
         self.boton_validar = QPushButton("Seleccionar variables")
+        # Sin datos cargados no hay columnas que seleccionar
+        self.boton_validar.setEnabled(False)
 
         layout_variables.addWidget(QLabel("Entradas (Features):"))
         layout_variables.addWidget(self.selector_entradas)
@@ -566,7 +572,8 @@ class VentanaPrincipal(QMainWindow):
         layout_variables.addWidget(self.boton_validar)
 
         # 3º Separación de datos
-        grupo_separacion = QGroupBox("Separación de Datos (Train/Test)")
+        grupo_separacion = QGroupBox("3. Separar datos (entrenamiento/test)")
+        self.grupo_separacion = grupo_separacion
         grupo_separacion.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout_separacion = QHBoxLayout(grupo_separacion)
@@ -604,7 +611,7 @@ class VentanaPrincipal(QMainWindow):
         layout_principal.setContentsMargins(20, 20, 20, 20)
         layout_principal.setSpacing(15)
 
-        layout_principal.addLayout(fila_carga)
+        layout_principal.addWidget(self.grupo_carga)
         layout_principal.addWidget(self.tabla, stretch=10)
         fila_variables_separacion = QHBoxLayout()
         fila_variables_separacion.addWidget(grupo_variables)
@@ -638,8 +645,7 @@ class VentanaPrincipal(QMainWindow):
 
     def _crear_panel_preprocesado(self) -> None:
         """Construye específicamente el grupo de preprocesado de datos."""
-        self.grupo_preprocesado = QGroupBox(
-            "Valores inexistentes y preprocesado")
+        self.grupo_preprocesado = QGroupBox("4. Preprocesar")
         self.grupo_preprocesado.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.grupo_preprocesado.setEnabled(False)
@@ -722,7 +728,7 @@ class VentanaPrincipal(QMainWindow):
 
     def _crear_panel_modelo(self) -> None:
         """Construye el panel de resultados de la regresión lineal."""
-        self.grupo_modelo = QGroupBox("Modelo de regresión lineal")
+        self.grupo_modelo = QGroupBox("5. Crear modelo de regresión lineal")
         self.grupo_modelo.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
         )
@@ -1116,6 +1122,7 @@ class VentanaPrincipal(QMainWindow):
         columnas = [str(col) for col in datos.columns]
         self.selector_entradas.establecer_opciones(columnas)
         self.selector_salida.establecer_opciones(columnas)
+        self.boton_validar.setEnabled(True)
 
     def limpiar_interfaz(self) -> None:
         """Quita el dataset de la interfaz y la deja como al abrirla."""
@@ -1130,6 +1137,7 @@ class VentanaPrincipal(QMainWindow):
 
         self.selector_entradas.establecer_opciones([])
         self.selector_salida.establecer_opciones([])
+        self.boton_validar.setEnabled(False)
 
         self.entrada_porcentaje.setText("20")
         self.entrada_semilla.setText("42")
