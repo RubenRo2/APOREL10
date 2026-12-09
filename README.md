@@ -4,7 +4,7 @@ Aplicación de escritorio con interfaz gráfica orientada al análisis y modelad
 
 El sistema permite importar conjuntos de datos desde diversas fuentes (archivos CSV, Excel y bases de datos SQLite), entrenar y visualizar los modelos resultantes, exportarlos e importarlos para su posterior reutilización, y generar predicciones a partir de nuevas entradas.
 
-## Funcionalidades (versión 0.2.0)
+## Funcionalidades (versión 1.0.0)
 
 Versión en desarrollo: permite cargar y preparar los datos, y crear y evaluar un modelo de regresión lineal.
 
