@@ -9,10 +9,12 @@ El sistema permite importar conjuntos de datos desde diversas fuentes (archivos 
 Versión en desarrollo: permite cargar y preparar los datos, y crear y evaluar un modelo de regresión lineal.
 
 1. **Cargar datos** desde archivos CSV (`.csv`), Excel (`.xlsx`, `.xls`) o SQLite (`.sqlite`, `.db`) y verlos en una tabla.
-2. **Seleccionar columnas**: una o varias columnas de entrada y una de salida (numéricas).
-3. **Separar los datos** en entrenamiento y test, eligiendo el porcentaje de test y la semilla.
-4. **Preprocesar** los valores inexistentes: eliminar filas o rellenar con la media, la mediana o un valor constante.
-5. **Crear y evaluar el modelo** de regresión lineal (simple o múltiple) con los datos de entrenamiento:
+2. **Formato archivos** La primera fila de los archivos CSV y Excel debe contener los nombres de las columnas. En SQLite, 
+   la  base de datos debe contener una única tabla.
+3. **Seleccionar columnas**: una o varias columnas de entrada y una de salida (numéricas).
+4. **Separar los datos** en entrenamiento y test, eligiendo el porcentaje de test y la semilla.
+5. **Preprocesar** los valores inexistentes: eliminar filas o rellenar con la media, la mediana o un valor constante.
+6. **Crear y evaluar el modelo** de regresión lineal (simple o múltiple) con los datos de entrenamiento:
    - **Fórmula** del modelo con sus coeficientes.
    - **Métricas** R² y ECM (error cuadrático medio) sobre los conjuntos de entrenamiento y test.
    - **Gráfico** del modelo, con dos visualizaciones: *Regresión por variable* (eligiendo la variable de entrada que se representa) y *Reales vs. predichos*. Se puede mover arrastrando, hacer zoom con la rueda del ratón y volver a la *Vista inicial*.
