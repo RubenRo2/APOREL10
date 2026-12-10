@@ -1648,9 +1648,10 @@ class VentanaPrincipal(QMainWindow):
         self.etiqueta_variable_modelo.setEnabled(False)
 
         self.etiqueta_contexto_grafico.setText(
-            "La recta continua ajusta los valores reales y predichos "
-            "de entrenamiento y test. La diagonal discontinua "
-            "representa predicciones perfectas (y = x)."
+            "La recta verde representa el ajuste lineal de los valores "
+            "reales y predichos del conjunto de test. "
+            "La diagonal roja discontinua representa "
+            "predicciones perfectas (y = x)."
         )
 
         self.mostrar_formula_y_metricas(resultado)
@@ -1780,9 +1781,10 @@ class VentanaPrincipal(QMainWindow):
                 grafico = self.resultado_modelo["grafico_predichos"]
 
                 self.etiqueta_contexto_grafico.setText(
-                    "La recta continua ajusta los valores reales y predichos "
-                    "de entrenamiento y test. La diagonal discontinua "
-                    "representa predicciones perfectas (y = x)."
+                    "La recta verde representa el ajuste lineal de los valores "
+                    "reales y predichos del conjunto de test. "
+                    "La diagonal roja discontinua representa "
+                    "predicciones perfectas (y = x)."
                 )
 
             self.dibujar_grafico_modelo(grafico)
@@ -1879,6 +1881,16 @@ class VentanaPrincipal(QMainWindow):
                 color="tab:red",
                 linestyle="--",
                 linewidth=2,
+            )
+
+            # Recta de ajuste de las predicciones de test.
+            ejes.plot(
+               grafico["linea_x"],
+               grafico["linea_y"],
+               label="Recta de ajuste (test)",
+               color="#66e0a3",
+               linewidth=3,
+               zorder=10,
             )
 
             ejes.set_xlabel("Valor real")

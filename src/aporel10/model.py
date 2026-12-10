@@ -179,11 +179,12 @@ def preparar_grafico(
         "linea_max": float(valores.max()),
     }
 
+
 def preparar_grafico_predichos(y_train, y_test, pred_train, pred_test):
     """Prepara la comparación entre valores reales y predichos.
 
-    La línea representa la tendencia de las predicciones de test,
-    agrupadas por valor real, sin entrenar otro modelo.
+    Ajusta una recta a los valores reales y predichos de test.
+    Este ajuste es solo visual y no modifica el modelo original.
     """
     train_real = y_train.to_numpy(dtype=float)
     test_real = y_test.to_numpy(dtype=float)
@@ -198,20 +199,20 @@ def preparar_grafico_predichos(y_train, y_test, pred_train, pred_test):
         test_predicho,
     ))
 
-    # Ordenar las observaciones de test por su valor real.
-    orden = np.argsort(test_real, kind="stable")
+    # Ajustar una recta a las predicciones del conjunto de test.
+    ajuste = LinearRegression()
+    ajuste.fit(
+        test_real.reshape(-1, 1),
+        test_predicho
+    )
 
-    # Agrupar en un máximo de 30 intervalos con cantidades
-    # similares de observaciones para evitar una línea ilegible.
-    grupos = np.array_split(orden, min(30, len(orden)))
-
+    # Dos puntos son suficientes para representar una recta.
     linea_x = np.array([
-        test_real[grupo].mean() for grupo in grupos
+        float(valores.min()),
+        float(valores.max())
     ])
 
-    linea_y = np.array([
-        test_predicho[grupo].mean() for grupo in grupos
-    ])
+    linea_y = ajuste.predict(linea_x.reshape(-1, 1))
 
     return {
         "tipo": "predichos",
