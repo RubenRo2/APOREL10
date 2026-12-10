@@ -650,6 +650,8 @@ GRAFICO_MULTIPLE = {
     "test_predicho": [3.8],
     "linea_min": 1.0,
     "linea_max": 4.0,
+    "linea_x": [4.0, 5.0],
+    "linea_y": [4.1, 5.1],
 }
 
 
