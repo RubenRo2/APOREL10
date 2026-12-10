@@ -6,7 +6,9 @@ El sistema permite importar conjuntos de datos desde diversas fuentes (archivos 
 
 ## Funcionalidades (versión 1.0.0)
 
-Versión en desarrollo: permite cargar y preparar los datos, y crear y evaluar un modelo de regresión lineal.
+La aplicación permite cargar y preparar datos, crear y evaluar modelos de
+regresión lineal, guardarlos, recuperarlos y utilizarlos para realizar
+predicciones.
 
 1. **Cargar datos** desde archivos CSV (`.csv`), Excel (`.xlsx`, `.xls`) o SQLite (`.sqlite`, `.db`) y verlos en una tabla.
 2. **Formato archivos** La primera fila de los archivos CSV y Excel debe contener los nombres de las columnas. En SQLite, 
@@ -18,8 +20,22 @@ Versión en desarrollo: permite cargar y preparar los datos, y crear y evaluar u
    - **Fórmula** del modelo con sus coeficientes.
    - **Métricas** R² y ECM (error cuadrático medio) sobre los conjuntos de entrenamiento y test.
    - **Gráfico** del modelo, con dos visualizaciones: *Regresión por variable* (eligiendo la variable de entrada que se representa) y *Reales vs. predichos*. Se puede mover arrastrando, hacer zoom con la rueda del ratón y volver a la *Vista inicial*.
+   - **Descripción** del modelo, editable por el usuario.
+7. **Guardar modelos** en archivos Pickle (`.pkl`), incluyendo el modelo
+   entrenado, sus coeficientes, fórmula, variables de entrada y salida,
+   métricas, descripción e información del entorno de ejecución.
+   No se almacenan los conjuntos de datos originales ni los gráficos.
+8. **Cargar modelos** guardados previamente, recuperando el modelo
+   entrenado y sus metadatos sin necesidad de disponer del dataset
+   original ni volver a entrenarlo. Se valida la compatibilidad del
+   archivo y la integridad de su contenido.
+9. **Realizar predicciones** utilizando un modelo recién entrenado o
+   cargado desde un archivo. El usuario introduce un valor numérico
+   para cada variable de entrada y la aplicación calcula y muestra
+   el valor predicho de la variable de salida.
 
-Próximas versiones: guardado y carga de modelos y predicciones.
+> **Nota:** solo deben cargarse archivos `.pkl` de fuentes de confianza,
+> ya que la deserialización mediante Pickle puede ejecutar código.
 
 ## Requisitos previos
 
