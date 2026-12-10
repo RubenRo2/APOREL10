@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel,
                                QFrame, QHeaderView, QScrollArea,
                                QAbstractButton, QButtonGroup, QCheckBox,
                                QGridLayout, QMenu, QRadioButton,
-                               QWidgetAction)
+                               QWidgetAction, QPlainTextEdit, QFormLayout)
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 
@@ -24,7 +24,15 @@ from matplotlib.figure import Figure
 from aporel10.data_loader import ErrorImportacionDatos, cargar_datos
 from aporel10.column_selector import ErrorSeleccionColumnas, validar_seleccion
 from aporel10.data_splitter import ErrorSeparacionDatos, separar_datos
-from aporel10.model import ErrorRegresion, entrenar_regresion_lineal, preparar_grafico_variable
+from aporel10.model import (
+    ErrorRegresion,
+    actualizar_descripcion,
+    entrenar_regresion_lineal,
+    formatear_prediccion,
+    interpretar_valores_prediccion,
+    predecir_modelo,
+    preparar_grafico_variable,
+)
 from aporel10.missing_values import (
     ErrorPreprocesado,
     aplicar_preprocesado,
@@ -32,9 +40,18 @@ from aporel10.missing_values import (
     normalizar_columnas,
 )
 
+from aporel10.load_model import ErrorCargarModelo, cargar_modelo
+from aporel10.save_model import (
+    EXTENSION_MODELO,
+    ErrorGuardarModelo,
+    guardar_modelo,
+    validar_extension,
+
+)
 
 # Solo se muestran en el explorador los formatos que admite data_loader.
 FILTRO_DATOS = "Datos (*.csv *.xlsx *.xls *.sqlite *.db)"
+FILTRO_MODELO = f"Modelos (*{EXTENSION_MODELO})"
 VELOCIDAD_SCROLL = 5  # Píxeles de avance por cada clic de la rueda del ratón
 # Igual, pero para el desplazamiento de la ventana completa
 VELOCIDAD_SCROLL_VENTANA = 30
@@ -42,7 +59,7 @@ ANCHO_SELECTOR = 140  # Ancho fijo de los botones de selección de columnas
 ANCHO_MAX_OPCION = 220  # Píxeles a partir de los que se recorta un nombre
 MAX_FILAS_SELECTOR = 12  # Filas por columna antes de abrir otra columna
 ALTO_MIN_TABLA_FALTANTES = 150  # Crece con las filas para no tener scroll
-ALTO_TABLA_METRICAS = 80  # Cabecera y dos filas, sin hueco ni scroll
+ALTO_TABLA_METRICAS = 81  # Cabecera y dos filas, sin hueco ni scroll
 ALTO_FILA_METRICAS = 24
 ANCHO_TABLA_METRICAS = 380
 ALTO_GRAFICO = 520
@@ -79,6 +96,7 @@ class SelectorColumnas(QPushButton):
         super().__init__()
         self._multiple = multiple
         self._casillas: list[tuple[str, QAbstractButton]] = []
+        self._grupo: QButtonGroup | None = None
         self._menu = QMenu(self)
         self.setMenu(self._menu)
         self.setFixedWidth(ANCHO_SELECTOR)
@@ -88,6 +106,7 @@ class SelectorColumnas(QPushButton):
         """Sustituye las opciones; un selector único marca la primera."""
         self._menu.clear()
         self._casillas = []
+        self._grupo = None
         if columnas:
             self._menu.addAction(self._crear_accion(columnas))
         self.setEnabled(bool(columnas))
@@ -103,7 +122,30 @@ class SelectorColumnas(QPushButton):
     def seleccionar(self, columnas: list[str]) -> None:
         """Marca exactamente las columnas indicadas."""
         for nombre, casilla in self._casillas:
-            casilla.setChecked(nombre in columnas)
+            casilla.setChecked(nombre in columnas and casilla.isEnabled())
+
+    def deshabilitar_opciones(self, excluir: list[str]) -> None:
+        """Deshabilita las columnas indicadas y las desmarca si estaban activas."""
+        bloqueada = set(excluir)
+        desmarcada = False
+
+        for nombre, casilla in self._casillas:
+            habilitada = nombre not in bloqueada
+            casilla.setEnabled(habilitada)
+            if habilitada or not casilla.isChecked():
+                continue
+            desmarcada = True
+            # An exclusive group does not allow unchecking its active button
+            if self._grupo is not None and not self._multiple:
+                self._grupo.setExclusive(False)
+            casilla.blockSignals(True)
+            casilla.setChecked(False)
+            casilla.blockSignals(False)
+            if self._grupo is not None and not self._multiple:
+                self._grupo.setExclusive(True)
+
+        if desmarcada:
+            self._actualizar_texto()
 
     def _crear_accion(self, columnas: list[str]) -> QWidgetAction:
         """Coloca las opciones en una rejilla que cabe en la pantalla."""
@@ -111,6 +153,7 @@ class SelectorColumnas(QPushButton):
         rejilla = QGridLayout(contenedor)
         grupo = QButtonGroup(contenedor)
         grupo.setExclusive(not self._multiple)
+        self._grupo = grupo
 
         for nombre in columnas:
             casilla = self._crear_casilla(nombre)
@@ -186,6 +229,7 @@ class CanvasGrafica(FigureCanvas):
 
     def __init__(self, figura: Figure) -> None:
         super().__init__(figura)
+        self._zoom_activo = False
         self._ejes_arrastrados = None
         self._vista_inicial = None
         self._dibujado = None
@@ -198,6 +242,33 @@ class CanvasGrafica(FigureCanvas):
         self._animacion_zoom = QTimer(self)
         self._animacion_zoom.setInterval(INTERVALO_ANIMACION_MS)
         self._animacion_zoom.timeout.connect(self._avanzar_zoom)
+
+        self.barra_botones = QFrame(self)
+        self.barra_botones.setObjectName("barraBotonesGrafica")
+        layout_barra = QHBoxLayout(self.barra_botones)
+        layout_barra.setContentsMargins(6, 4, 6, 4)
+        layout_barra.setSpacing(6)
+
+        self.boton_reset = QPushButton("↺ Reset", self.barra_botones)
+        self.boton_reset.setObjectName("botonGrafica")
+        self.boton_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.boton_reset.setToolTip(
+            "Vista inicial (deshace el movimiento y el zoom)"
+        )
+        self.boton_reset.clicked.connect(self.restablecer_vista)
+
+        self.boton_zoom = QPushButton("🔍 Zoom", self.barra_botones)
+        self.boton_zoom.setObjectName("botonZoomGrafica")
+        self.boton_zoom.setCheckable(True)
+        self.boton_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.boton_zoom.setToolTip("Zoom desactivado (pulsa para activar)")
+        self.boton_zoom.toggled.connect(self.establecer_zoom_activo)
+
+        layout_barra.addWidget(self.boton_reset)
+        layout_barra.addWidget(self.boton_zoom)
+        self.barra_botones.adjustSize()
+        self.barra_botones.setVisible(False)
+
         self.mpl_connect("button_press_event", self._empezar_arrastre)
         self.mpl_connect("motion_notify_event", self._arrastrar)
         self.mpl_connect("button_release_event", self._terminar_arrastre)
@@ -211,9 +282,15 @@ class CanvasGrafica(FigureCanvas):
             ejes = self.figure.axes[0]
             self._vista_inicial = (ejes.get_xlim(), ejes.get_ylim())
             self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.barra_botones.adjustSize()
+            self.barra_botones.setVisible(True)
+            self.barra_botones.raise_()
+            self._posicionar_barra_botones()
         else:
             self._vista_inicial = None
             self.unsetCursor()
+            self.establecer_zoom_activo(False)
+            self.barra_botones.setVisible(False)
 
     def restablecer_vista(self) -> None:
         """Vuelve a la vista recordada."""
@@ -224,6 +301,32 @@ class CanvasGrafica(FigureCanvas):
         ejes.set_xlim(self._vista_inicial[0])
         ejes.set_ylim(self._vista_inicial[1])
         self.draw_idle()
+
+    def establecer_zoom_activo(self, activo: bool) -> None:
+        """Activa o desactiva el zoom con rueda o gestos sobre la gráfica."""
+        self._zoom_activo = activo
+        if self.boton_zoom.isChecked() != activo:
+            self.boton_zoom.blockSignals(True)
+            self.boton_zoom.setChecked(activo)
+            self.boton_zoom.blockSignals(False)
+        if not activo:
+            self._cancelar_zoom()
+        self.boton_zoom.setToolTip(
+            "Zoom activado (pulsa para desactivar)"
+            if activo
+            else "Zoom desactivado (pulsa para activar)"
+        )
+
+    def _posicionar_barra_botones(self) -> None:
+        """Coloca la barra de botones en la esquina superior derecha."""
+        margen_x = 14
+        margen_y = 10
+        x = self.width() - self.barra_botones.width() - margen_x
+        self.barra_botones.move(max(0, x), margen_y)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._posicionar_barra_botones()
 
     def zoom_en_curso(self) -> bool:
         """Indica si la animación del zoom sigue avanzando."""
@@ -247,8 +350,9 @@ class CanvasGrafica(FigureCanvas):
             self._pintar_vista_previa()
 
     def wheelEvent(self, event) -> None:
-        # Outside the axes the wheel keeps scrolling the window
-        if self.inaxes(self.mouseEventCoords(event)) is None:
+        # Outside the axes or with zoom disabled, keep scrolling the window
+        if (not self._zoom_activo
+                or self.inaxes(self.mouseEventCoords(event)) is None):
             event.ignore()
         else:
             super().wheelEvent(event)
@@ -420,11 +524,17 @@ class VentanaPrincipal(QMainWindow):
         self.resultado_modelo = None
         self.datos_listos_para_modelo = False
 
+        # Modelo cargado desde un archivo (historia #24)
+        self.ruta_modelo: Path | None = None
+        self.modelo_cargado = False
+        self.cambios_sin_guardar = False
+
     def _crear_interfaz(self) -> None:
         """Crea todos los widgets y los organiza en layouts modulares."""
 
         # 1º Carga de datos
         self.boton_cargar = QPushButton("Cargar datos...")
+        self.boton_cargar_modelo = QPushButton("Cargar modelo...")
         self.etiqueta_ruta = QLabel("Ningún archivo cargado")
         self.tabla = QTableWidget()
 
@@ -432,19 +542,26 @@ class VentanaPrincipal(QMainWindow):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.tabla.setMinimumHeight(300)
 
-        fila_carga = QHBoxLayout()
+        self.grupo_carga = QGroupBox("1. Cargar datos")
+        self.grupo_carga.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        fila_carga = QHBoxLayout(self.grupo_carga)
         fila_carga.addWidget(self.boton_cargar)
+        fila_carga.addWidget(self.boton_cargar_modelo)
         fila_carga.addWidget(self.etiqueta_ruta, stretch=1)
 
         # 2º Selección de variables
-        grupo_variables = QGroupBox("Selección de Variables")
+        grupo_variables = QGroupBox("2. Seleccionar columnas")
+        self.grupo_variables = grupo_variables
         grupo_variables.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout_variables = QHBoxLayout(grupo_variables)
 
         self.selector_entradas = SelectorColumnas(multiple=True)
         self.selector_salida = SelectorColumnas(multiple=False)
-        self.boton_validar = QPushButton("Validar variables")
+        self.boton_validar = QPushButton("Seleccionar variables")
+        # Sin datos cargados no hay columnas que seleccionar
+        self.boton_validar.setEnabled(False)
 
         layout_variables.addWidget(QLabel("Entradas (Features):"))
         layout_variables.addWidget(self.selector_entradas)
@@ -455,7 +572,8 @@ class VentanaPrincipal(QMainWindow):
         layout_variables.addWidget(self.boton_validar)
 
         # 3º Separación de datos
-        grupo_separacion = QGroupBox("Separación de Datos (Train/Test)")
+        grupo_separacion = QGroupBox("3. Separar datos (entrenamiento/test)")
+        self.grupo_separacion = grupo_separacion
         grupo_separacion.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout_separacion = QHBoxLayout(grupo_separacion)
@@ -493,7 +611,7 @@ class VentanaPrincipal(QMainWindow):
         layout_principal.setContentsMargins(20, 20, 20, 20)
         layout_principal.setSpacing(15)
 
-        layout_principal.addLayout(fila_carga)
+        layout_principal.addWidget(self.grupo_carga)
         layout_principal.addWidget(self.tabla, stretch=10)
         fila_variables_separacion = QHBoxLayout()
         fila_variables_separacion.addWidget(grupo_variables)
@@ -501,6 +619,20 @@ class VentanaPrincipal(QMainWindow):
         layout_principal.addLayout(fila_variables_separacion, stretch=0)
         layout_principal.addWidget(self.grupo_preprocesado, stretch=0)
         layout_principal.addWidget(self.grupo_modelo, stretch=0)
+        layout_principal.addStretch()
+
+        # Secciones que necesitan datos: se ocultan con un modelo cargado,
+        # porque el archivo del modelo no contiene datos.
+        self.secciones_datos = [
+            self.tabla,
+            grupo_variables,
+            grupo_separacion,
+            self.grupo_preprocesado,
+            self.boton_crear_modelo,
+            self.contenedor_selector_grafico,
+            self.etiqueta_contexto_grafico,
+            self.canvas_modelo,
+        ]
         # Permitir desplazamiento para que cada sección conserve su altura
         desplazamiento = QScrollArea()
         desplazamiento.setWidgetResizable(True)
@@ -513,8 +645,7 @@ class VentanaPrincipal(QMainWindow):
 
     def _crear_panel_preprocesado(self) -> None:
         """Construye específicamente el grupo de preprocesado de datos."""
-        self.grupo_preprocesado = QGroupBox(
-            "Valores inexistentes y preprocesado")
+        self.grupo_preprocesado = QGroupBox("4. Preprocesar")
         self.grupo_preprocesado.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.grupo_preprocesado.setEnabled(False)
@@ -597,40 +728,42 @@ class VentanaPrincipal(QMainWindow):
 
     def _crear_panel_modelo(self) -> None:
         """Construye el panel de resultados de la regresión lineal."""
-        self.grupo_modelo = QGroupBox("Modelo de regresión lineal")
+        self.grupo_modelo = QGroupBox("5. Crear modelo de regresión lineal")
+        self.grupo_modelo.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
         layout_modelo = QVBoxLayout(self.grupo_modelo)
-        columna_resultados = QVBoxLayout()
+        layout_modelo.setSpacing(12)
 
-        # Botón de creación
-        self.boton_crear_modelo = QPushButton("Crear modelo")
-        self.boton_crear_modelo.setEnabled(False)
-        self.boton_vista_inicial = QPushButton("Vista inicial")
-        self.boton_vista_inicial.setToolTip(
-            "Deshace el movimiento y el zoom de la gráfica")
-        self.boton_vista_inicial.setEnabled(False)
-        fila_botones = QHBoxLayout()
-        fila_botones.addWidget(self.boton_crear_modelo)
-        fila_botones.addWidget(self.boton_vista_inicial)
-        fila_botones.addStretch()
-        columna_resultados.addLayout(fila_botones)
-
-        # Fórmula del modelo
+        # 1. Texto / fórmula del modelo primero
         self.etiqueta_formula = QLabel("No se ha creado ningún modelo.")
         self.etiqueta_formula.setWordWrap(True)
         self.etiqueta_formula.setTextFormat(Qt.TextFormat.PlainText)
         self.etiqueta_formula.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        columna_resultados.addWidget(self.etiqueta_formula)
+        layout_modelo.addWidget(self.etiqueta_formula)
 
-        # Tabla de métricas
+        # 2. Botones de acción justo debajo del texto
+        self.boton_crear_modelo = QPushButton("Crear modelo")
+        self.boton_crear_modelo.setEnabled(False)
+        self.boton_guardar_modelo = QPushButton("Guardar modelo")
+        self.boton_guardar_modelo.setEnabled(False)
+
+        fila_botones = QHBoxLayout()
+        fila_botones.addWidget(self.boton_crear_modelo)
+        fila_botones.addStretch()
+        layout_modelo.addLayout(fila_botones)
+
+        # 3. Bloque central: Métricas + Descripción (izq) | Predicción (der)
         self.tabla_metricas = QTableWidget(2, 3)
         self.tabla_metricas.setHorizontalHeaderLabels(
             ["Métrica", "Entrenamiento", "Test"]
         )
         self.tabla_metricas.verticalHeader().setVisible(False)
         self.tabla_metricas.verticalHeader().setDefaultSectionSize(
-            ALTO_FILA_METRICAS)
+            ALTO_FILA_METRICAS
+        )
         self.tabla_metricas.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
@@ -638,52 +771,115 @@ class VentanaPrincipal(QMainWindow):
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
         self.tabla_metricas.setFixedSize(
-            ANCHO_TABLA_METRICAS, ALTO_TABLA_METRICAS)
+            ANCHO_TABLA_METRICAS, ALTO_TABLA_METRICAS
+        )
         self._quitar_scroll(self.tabla_metricas)
 
         for fila, nombre in enumerate(("R²", "ECM")):
-            self.tabla_metricas.setItem(
-                fila, 0, QTableWidgetItem(nombre)
-            )
+            self.tabla_metricas.setItem(fila, 0, QTableWidgetItem(nombre))
             for columna in (1, 2):
                 valor = QTableWidgetItem("—")
-                # Right-aligned so the digits line up when comparing
                 valor.setTextAlignment(
                     Qt.AlignmentFlag.AlignRight
                     | Qt.AlignmentFlag.AlignVCenter
                 )
                 self.tabla_metricas.setItem(fila, columna, valor)
 
-        columna_resultados.addStretch()
+        self.texto_descripcion = QPlainTextEdit()
+        self.texto_descripcion.setPlaceholderText(
+            "Por ejemplo: en qué consiste el modelo y con qué propósito "
+            "se creó."
+        )
+        self.texto_descripcion.setFixedWidth(ANCHO_TABLA_METRICAS)
+        self.texto_descripcion.setMinimumHeight(80)
+        self.texto_descripcion.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored
+        )
+        self.texto_descripcion.setEnabled(False)
+
+        # fila_guardar = QHBoxLayout()
+        # fila_guardar.addWidget(self.boton_guardar_modelo)
+        # fila_guardar.addStretch()
+
+        contenedor_izquierda = QWidget()
+        contenedor_izquierda.setFixedWidth(ANCHO_TABLA_METRICAS)
+        columna_izquierda = QVBoxLayout(contenedor_izquierda)
+        columna_izquierda.setContentsMargins(0, 0, 0, 0)
+        columna_izquierda.addWidget(self.tabla_metricas)
+        columna_izquierda.addSpacing(6)
+        columna_izquierda.addWidget(QLabel("Descripción (opcional):"))
+        columna_izquierda.addWidget(self.texto_descripcion, stretch=1)
+        columna_izquierda.addSpacing(4)
+        columna_izquierda.addWidget(
+            self.boton_guardar_modelo,
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+
+        self.grupo_prediccion = QGroupBox("Predicción")
+        self.grupo_prediccion.setMinimumWidth(320)
+        self.grupo_prediccion.setMaximumWidth(440)
+        self.grupo_prediccion.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        layout_prediccion = QVBoxLayout(self.grupo_prediccion)
+        self.formulario_prediccion = QFormLayout()
+        self.campos_prediccion: dict[str, QLineEdit] = {}
+        self.boton_predecir = QPushButton("Realizar predicción")
+        self.etiqueta_prediccion = QLabel("")
+        self.etiqueta_prediccion.setWordWrap(True)
+        self.etiqueta_prediccion.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+
+        fila_predecir = QHBoxLayout()
+        fila_predecir.addWidget(self.boton_predecir)
+        fila_predecir.addStretch()
+
+        layout_prediccion.addLayout(self.formulario_prediccion)
+        layout_prediccion.addLayout(fila_predecir)
+        layout_prediccion.addWidget(self.etiqueta_prediccion)
+        self.grupo_prediccion.setEnabled(False)
 
         fila_resultados = QHBoxLayout()
-        fila_resultados.addWidget(self.tabla_metricas)
-        fila_resultados.addSpacing(15)
-        fila_resultados.addLayout(columna_resultados, stretch=1)
+        fila_resultados.addWidget(contenedor_izquierda)
+        fila_resultados.addSpacing(20)
+        fila_resultados.addWidget(
+            self.grupo_prediccion,
+            alignment=Qt.AlignmentFlag.AlignTop,
+        )
+        fila_resultados.addStretch()
+        layout_modelo.addLayout(fila_resultados)
 
-        # Gráfico integrado
+        # 4. Gráfico integrado y selectores
         self.figura_modelo = Figure(
             figsize=(7, 5.2),
             facecolor="#252525",
         )
         self.canvas_modelo = CanvasGrafica(self.figura_modelo)
         self.canvas_modelo.setMinimumHeight(ALTO_GRAFICO)
+        self.boton_vista_inicial = self.canvas_modelo.boton_reset
+        self.boton_vista_inicial.setEnabled(False)
 
-                # Selector de visualización. Solo estará activo tras entrenar.
         self.combo_vista_modelo = ComboSinRueda()
-        self.combo_vista_modelo.addItem(
-            "Regresión por variable", "variable"
-        )
-        self.combo_vista_modelo.addItem(
-            "Reales vs. predichos", "predichos"
-        )
+        self.combo_vista_modelo.setMinimumWidth(170)
+        self.combo_vista_modelo.addItem("Regresión por variable", "variable")
+        self.combo_vista_modelo.addItem("Reales vs. predichos", "predichos")
         self.combo_vista_modelo.setEnabled(False)
 
         self.combo_variable_modelo = ComboSinRueda()
+        self.combo_variable_modelo.setMinimumWidth(170)
+        self.combo_variable_modelo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToContents
+        )
+        self.combo_variable_modelo.setToolTip(
+            "Disponible en 'Regresión por variable' con varias entradas"
+        )
         self.combo_variable_modelo.setEnabled(False)
         self.etiqueta_variable_modelo = QLabel("Variable de entrada:")
 
-        fila_selector = QHBoxLayout()
+        self.contenedor_selector_grafico = QWidget()
+        fila_selector = QHBoxLayout(self.contenedor_selector_grafico)
+        fila_selector.setContentsMargins(0, 0, 0, 0)
         fila_selector.addWidget(QLabel("Visualización:"))
         fila_selector.addWidget(self.combo_vista_modelo)
         fila_selector.addSpacing(12)
@@ -694,20 +890,23 @@ class VentanaPrincipal(QMainWindow):
         self.etiqueta_contexto_grafico = QLabel("")
         self.etiqueta_contexto_grafico.setWordWrap(True)
 
-        layout_modelo.addLayout(fila_resultados)
-        layout_modelo.addLayout(fila_selector)
+        layout_modelo.addWidget(self.contenedor_selector_grafico)
         layout_modelo.addWidget(self.etiqueta_contexto_grafico)
         layout_modelo.addWidget(self.canvas_modelo, stretch=1)
 
     def _conectar_señales(self) -> None:
         """Agrupa todas las conexiones de botones y eventos de texto."""
         self.boton_cargar.clicked.connect(self.elegir_archivo)
-        self.boton_vista_inicial.clicked.connect(
-            self.canvas_modelo.restablecer_vista)
+        self.boton_cargar_modelo.clicked.connect(self.elegir_modelo_gui)
+        self.boton_guardar_modelo.clicked.connect(self.guardar_modelo_gui)
         self.boton_validar.clicked.connect(self.validar_variables)
         self.boton_separar.clicked.connect(self.separar)
         self.boton_aplicar.clicked.connect(self.aplicar_preprocesado_gui)
         self.boton_crear_modelo.clicked.connect(self.crear_modelo_gui)
+        self.boton_predecir.clicked.connect(self.realizar_prediccion_gui)
+        self.texto_descripcion.textChanged.connect(
+            self.guardar_descripcion
+        )
         self.combo_vista_modelo.currentIndexChanged.connect(
             self.actualizar_grafico_modelo
         )
@@ -718,7 +917,7 @@ class VentanaPrincipal(QMainWindow):
         self.combo_estrategia.currentIndexChanged.connect(
             self.actualizar_opcion_constante)
         self.selector_entradas.seleccion_cambiada.connect(
-            self.descartar_seleccion)
+            self.actualizar_entradas_seleccionadas)
         self.selector_salida.seleccion_cambiada.connect(
             self.descartar_seleccion)
         self.entrada_porcentaje.textChanged.connect(
@@ -762,14 +961,20 @@ class VentanaPrincipal(QMainWindow):
 
             SelectorColumnas { text-align: left; }
             QMenu { border: 1px solid #555; }
-
+            QRadioButton:disabled { color: #666666; }
             QComboBox, QLineEdit {
                 background-color: #2b2b2b;
                 color: white;
                 border: 1px solid #555;
                 border-radius: 4px;
                 font-size: 11px;
+                padding: 3px 6px;
+                min-height: 20px;
                 outline: none;
+            }
+            QComboBox:disabled {
+                color: #777777;
+                border: 1px solid #444;
             }
 
             QComboBox QAbstractItemView {
@@ -843,12 +1048,40 @@ class VentanaPrincipal(QMainWindow):
             QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
                 background: none;
             }
+            QFrame#barraBotonesGrafica {
+                background-color: #333333;
+                border: 1px solid #777777;
+                border-radius: 5px;
+            }
+            QPushButton#botonGrafica,
+            QPushButton#botonZoomGrafica {
+                background-color: transparent;
+                color: white;
+                border: 1px solid transparent;
+                border-radius: 4px;
+                padding: 3px 8px;
+                font-size: 12px;
+            }
+            QPushButton#botonGrafica:hover,
+            QPushButton#botonZoomGrafica:hover {
+                background-color: #4a4a4a;
+                border: 1px solid #8ab4f8;
+                color: #8ab4f8;
+            }
+            QPushButton#botonZoomGrafica:checked {
+                background-color: #2b4c7e;
+                border: 1px solid #8ab4f8;
+                color: white;
+            }
 
         """)
 
     # ----------------------------LÓGICA DE EVENTOS----------------------------
     def elegir_archivo(self) -> None:
         """Abre el explorador de archivos para elegir un dataset."""
+        if not self._confirmar_descartar_cambios(
+                "Si cargas un dataset, se descartará el modelo actual."):
+            return
         ruta, _ = QFileDialog.getOpenFileName(
             self, "Seleccionar dataset", "", FILTRO_DATOS)
         if not ruta:
@@ -889,6 +1122,7 @@ class VentanaPrincipal(QMainWindow):
         columnas = [str(col) for col in datos.columns]
         self.selector_entradas.establecer_opciones(columnas)
         self.selector_salida.establecer_opciones(columnas)
+        self.boton_validar.setEnabled(True)
 
     def limpiar_interfaz(self) -> None:
         """Quita el dataset de la interfaz y la deja como al abrirla."""
@@ -903,9 +1137,17 @@ class VentanaPrincipal(QMainWindow):
 
         self.selector_entradas.establecer_opciones([])
         self.selector_salida.establecer_opciones([])
+        self.boton_validar.setEnabled(False)
 
         self.entrada_porcentaje.setText("20")
         self.entrada_semilla.setText("42")
+        self.descartar_seleccion()
+
+    def actualizar_entradas_seleccionadas(self) -> None:
+        """Bloquea en la salida las columnas marcadas como entrada."""
+        self.selector_salida.deshabilitar_opciones(
+            self.selector_entradas.seleccionadas()
+        )
         self.descartar_seleccion()
 
     def descartar_seleccion(self) -> None:
@@ -1209,7 +1451,142 @@ class VentanaPrincipal(QMainWindow):
         self.boton_vista_inicial.setEnabled(False)
         self.canvas_modelo.draw_idle()
 
+        self.texto_descripcion.blockSignals(True)
+        self.texto_descripcion.clear()
+        self.texto_descripcion.blockSignals(False)
+        self.texto_descripcion.setEnabled(False)
+        self.boton_guardar_modelo.setEnabled(False)
+
         self.actualizar_boton_modelo()
+        self.preparar_prediccion()
+
+        self.ruta_modelo = None
+        self.modelo_cargado = False
+        self.cambios_sin_guardar = False
+        self.mostrar_modo_modelo_cargado(False)
+
+    def preparar_prediccion(self) -> None:
+        """Crea un campo por cada entrada del modelo actual."""
+        while self.formulario_prediccion.rowCount():
+            self.formulario_prediccion.removeRow(0)
+        self.campos_prediccion = {}
+        self.etiqueta_prediccion.setText("")
+
+        if self.resultado_modelo is None:
+            self.grupo_prediccion.setEnabled(False)
+            return
+
+        for entrada in self.resultado_modelo["entradas"]:
+            campo = QLineEdit()
+            campo.setPlaceholderText("Número, p. ej. 3.5 o 3,5")
+            self.campos_prediccion[entrada] = campo
+            self.formulario_prediccion.addRow(f"{entrada}:", campo)
+        self.grupo_prediccion.setEnabled(True)
+
+    def realizar_prediccion_gui(self) -> None:
+        """Calcula la salida del modelo con los valores introducidos."""
+        if self.resultado_modelo is None:
+            return
+        self.etiqueta_prediccion.setText("")
+        textos = {
+            entrada: campo.text()
+            for entrada, campo in self.campos_prediccion.items()
+        }
+        try:
+            valores = interpretar_valores_prediccion(
+                self.resultado_modelo["entradas"], textos
+            )
+            prediccion = predecir_modelo(self.resultado_modelo, valores)
+        except ErrorRegresion as error:
+            QMessageBox.warning(self, "Predicción no válida", str(error))
+            return
+        self.etiqueta_prediccion.setText(
+            formatear_prediccion(self.resultado_modelo["salida"], prediccion)
+        )
+
+    def guardar_descripcion(self) -> None:
+        """Refleja cada cambio del texto en la información del modelo."""
+        if self.resultado_modelo is None:
+            return
+
+        actualizar_descripcion(
+            self.resultado_modelo,
+            self.texto_descripcion.toPlainText(),
+        )
+        self.cambios_sin_guardar = True
+
+    def elegir_ruta_guardado(self) -> Path | None:
+        """Abre el diálogo para elegir dónde guardar el modelo en .pkl."""
+        ruta, _ = QFileDialog.getSaveFileName(
+            self,
+            "Guardar modelo",
+            str(self.ruta_modelo) if self.ruta_modelo
+            else f"modelo{EXTENSION_MODELO}",
+            FILTRO_MODELO,
+        )
+        if not ruta:
+            return None  # El usuario canceló
+
+        ruta_original = Path(ruta)
+        ruta_final = validar_extension(ruta_original)
+
+        if ruta_final != ruta_original and ruta_final.exists():
+            respuesta = QMessageBox.question(
+                self,
+                "Sobrescribir archivo",
+                f"El archivo '{ruta_final.name}' ya existe.\n"
+                "¿Quieres sobrescribirlo?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if respuesta != QMessageBox.StandardButton.Yes:
+                return None
+
+        return ruta_final
+
+    def guardar_modelo_gui(self) -> None:
+        """Valida la descripción, pide ruta y guarda el modelo en disco."""
+        if self.resultado_modelo is None:
+            return
+
+        descripcion = self.resultado_modelo.get("descripcion", "").strip()
+        if not descripcion:
+            respuesta = QMessageBox.question(
+                self,
+                "Descripción vacía",
+                "El modelo no tiene descripción.\n"
+                "¿Quieres guardarlo igualmente sin descripción?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if respuesta != QMessageBox.StandardButton.Yes:
+                return
+
+        ruta = self.elegir_ruta_guardado()
+        if ruta is None:
+            return
+
+        try:
+            ruta_guardada = guardar_modelo(self.resultado_modelo, ruta)
+        except ErrorGuardarModelo as error:
+            QMessageBox.critical(
+                self,
+                "Error al guardar el modelo",
+                str(error),
+            )
+            return
+
+        self.ruta_modelo = Path(ruta_guardada).resolve()
+        self.cambios_sin_guardar = False
+
+        QMessageBox.information(
+            self,
+            "Modelo guardado",
+            "El modelo se ha guardado correctamente en:\n"
+            f"{ruta_guardada}",
+        )
 
     def crear_modelo_gui(self) -> None:
         """Solicita el entrenamiento y muestra los resultados."""
@@ -1224,17 +1601,8 @@ class VentanaPrincipal(QMainWindow):
                 self.salida,
             )
 
-            # Vista inicial: primera entrada, manteniendo las demás
-            # en sus medias del conjunto de entrenamiento.
-            grafico = preparar_grafico_variable(
-                resultado["modelo"],
-                self.datos_entrenamiento,
-                self.datos_test,
-                resultado["entradas"],
-                resultado["salida"],
-                resultado["entradas"][0],
-            )
-            self.dibujar_grafico_modelo(grafico)
+            # Vista inicial: comparación entre valores reales y predichos.
+            self.dibujar_grafico_modelo(resultado["grafico_predichos"])
 
         except ErrorRegresion as error:
             QMessageBox.warning(
@@ -1255,53 +1623,40 @@ class VentanaPrincipal(QMainWindow):
         # Sustituir el modelo anterior
         self.modelo = resultado["modelo"]
         self.resultado_modelo = resultado
+        self.preparar_prediccion()
+
+        # Un modelo nuevo empieza con la descripción vacía.
+        self.texto_descripcion.blockSignals(True)
+        self.texto_descripcion.clear()
+        self.texto_descripcion.blockSignals(False)
+        self.texto_descripcion.setEnabled(True)
+        self.boton_guardar_modelo.setEnabled(True)
 
         # Cargar las columnas seleccionables sin disparar redibujados.
         self.combo_vista_modelo.blockSignals(True)
         self.combo_variable_modelo.blockSignals(True)
 
-        self.combo_vista_modelo.setCurrentIndex(0)
+        self.combo_vista_modelo.setCurrentIndex(1)
         self.combo_variable_modelo.clear()
         self.combo_variable_modelo.addItems(resultado["entradas"])
 
         self.combo_variable_modelo.blockSignals(False)
         self.combo_vista_modelo.blockSignals(False)
 
-        multiple = len(resultado["entradas"]) > 1
-
-        self.combo_vista_modelo.setEnabled(multiple)
-        self.combo_variable_modelo.setEnabled(multiple)
-        self.etiqueta_variable_modelo.setEnabled(multiple)
+        self.combo_vista_modelo.setEnabled(True)
+        self.combo_variable_modelo.setEnabled(False)
+        self.etiqueta_variable_modelo.setEnabled(False)
 
         self.etiqueta_contexto_grafico.setText(
-            "Recta del modelo completo: las otras variables se "
-            "mantienen en sus medias de entrenamiento. "
-            "Los puntos muestran valores reales sin ajustar."
+            "La recta verde representa el ajuste lineal de los valores "
+            "reales y predichos del conjunto de test. "
+            "La diagonal roja discontinua representa "
+            "predicciones perfectas (y = x)."
         )
 
-        # Mostrar la fórmula
-        self.etiqueta_formula.setText(
-            resultado["formula"]
-        )
-
-        # Mostrar las métricas
-        for columna, conjunto in (
-            (1, "entrenamiento"),
-            (2, "test"),
-        ):
-            metricas = resultado["metricas"][conjunto]
-
-            self.tabla_metricas.item(
-                0, columna
-            ).setText(
-                f"{metricas['r2']:.4f}"
-            )
-
-            self.tabla_metricas.item(
-                1, columna
-            ).setText(
-                f"{metricas['ecm']:,.4f}"
-            )
+        self.mostrar_formula_y_metricas(resultado)
+        # Un modelo recién creado todavía no está guardado.
+        self.cambios_sin_guardar = True
 
         QMessageBox.information(
             self,
@@ -1310,7 +1665,88 @@ class VentanaPrincipal(QMainWindow):
             "se ha creado correctamente.",
         )
 
-    
+    def mostrar_formula_y_metricas(self, resultado: dict) -> None:
+        """Muestra la fórmula, las columnas y las métricas de un modelo."""
+        self.etiqueta_formula.setText(
+            f"{resultado['formula']}\n"
+            f"Entradas: {', '.join(resultado['entradas'])}  ·  "
+            f"Salida: {resultado['salida']}"
+        )
+        for columna, conjunto in ((1, "entrenamiento"), (2, "test")):
+            metricas = resultado["metricas"][conjunto]
+            self.tabla_metricas.item(0, columna).setText(
+                f"{metricas['r2']:.4f}")
+            self.tabla_metricas.item(1, columna).setText(
+                f"{metricas['ecm']:,.4f}")
+
+    def mostrar_modo_modelo_cargado(self, cargado: bool) -> None:
+        """Oculta las secciones que necesitan datos si el modelo es de un
+        archivo, y las vuelve a mostrar en caso contrario."""
+        for seccion in getattr(self, "secciones_datos", []):
+            seccion.setVisible(not cargado)
+
+    def _confirmar_descartar_cambios(self, consecuencia: str) -> bool:
+        """Pide confirmación si el modelo actual tiene cambios sin guardar."""
+        if self.resultado_modelo is None or not self.cambios_sin_guardar:
+            return True
+        respuesta = QMessageBox.question(
+            self,
+            "Cambios sin guardar",
+            "El modelo actual tiene cambios sin guardar. "
+            f"{consecuencia}\n\n¿Quieres continuar sin guardarlo?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return respuesta == QMessageBox.StandardButton.Yes
+
+    def elegir_modelo_gui(self) -> None:
+        """Abre el explorador para elegir un modelo guardado."""
+        if not self._confirmar_descartar_cambios(
+                "Si cargas otro modelo, se perderán esos cambios."):
+            return
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Cargar modelo", "", FILTRO_MODELO)
+        if not ruta:
+            return  # el usuario cerró el explorador sin elegir nada
+        self.cargar_modelo_gui(ruta)
+
+    def cargar_modelo_gui(self, ruta: str) -> None:
+        """Carga un modelo guardado y muestra su información.
+
+        Si el archivo no es válido, muestra el error y conserva el estado.
+        """
+        try:
+            resultado = cargar_modelo(ruta)
+        except ErrorCargarModelo as error:
+            QMessageBox.critical(self, "Error al cargar el modelo", str(error))
+            return
+
+        # El archivo no contiene datos: se descartan el dataset y los pasos
+        # hechos con él.
+        self.limpiar_interfaz()
+
+        self.modelo = resultado["modelo"]
+        self.resultado_modelo = resultado
+        self.ruta_modelo = Path(ruta).resolve()
+        self.modelo_cargado = True
+        self.cambios_sin_guardar = False
+
+        self.mostrar_formula_y_metricas(resultado)
+        self.texto_descripcion.blockSignals(True)
+        self.texto_descripcion.setPlainText(resultado["descripcion"])
+        self.texto_descripcion.blockSignals(False)
+        self.texto_descripcion.setEnabled(True)
+        self.boton_guardar_modelo.setEnabled(True)
+        self.preparar_prediccion()
+        self.mostrar_modo_modelo_cargado(True)
+
+        QMessageBox.information(
+            self,
+            "Modelo cargado",
+            "El modelo se ha cargado correctamente desde:\n"
+            f"{self.ruta_modelo}",
+        )
+
     def actualizar_grafico_modelo(self, _indice: int = -1) -> None:
         """Cambia la vista o la columna sin reentrenar el modelo."""
         if self.resultado_modelo is None:
@@ -1342,10 +1778,13 @@ class VentanaPrincipal(QMainWindow):
                 )
 
             else:
-                grafico = self.resultado_modelo["grafico"]
+                grafico = self.resultado_modelo["grafico_predichos"]
 
                 self.etiqueta_contexto_grafico.setText(
-                    "La diagonal representa predicciones perfectas (y = x)."
+                    "La recta verde representa el ajuste lineal de los valores "
+                    "reales y predichos del conjunto de test. "
+                    "La diagonal roja discontinua representa "
+                    "predicciones perfectas (y = x)."
                 )
 
             self.dibujar_grafico_modelo(grafico)
@@ -1357,7 +1796,6 @@ class VentanaPrincipal(QMainWindow):
                 str(error),
             )
 
-
     def dibujar_grafico_modelo(self, grafico: dict) -> None:
         """Dibuja los datos preparados por el módulo model."""
         self.figura_modelo.clear()
@@ -1365,10 +1803,11 @@ class VentanaPrincipal(QMainWindow):
         ejes.set_facecolor("#252525")
 
         if grafico["tipo"] in ("simple", "variable"):
-            
+
             ejes.set_title(
                 f"Efecto de {grafico['eje_x']} sobre {grafico['eje_y']}",
                 color="#e0e0e0",
+                pad=36,
             )
 
             ejes.scatter(
@@ -1403,6 +1842,13 @@ class VentanaPrincipal(QMainWindow):
             ejes.set_ylabel(grafico["eje_y"])
 
         else:
+
+            ejes.set_title(
+                "Valores reales vs. predichos",
+                color="#e0e0e0",
+                pad=36,
+                )
+
             ejes.scatter(
                 grafico["train_real"],
                 grafico["train_predicho"],
@@ -1437,6 +1883,16 @@ class VentanaPrincipal(QMainWindow):
                 linewidth=2,
             )
 
+            # Recta de ajuste de las predicciones de test.
+            ejes.plot(
+               grafico["linea_x"],
+               grafico["linea_y"],
+               label="Recta de ajuste (test)",
+               color="#66e0a3",
+               linewidth=3,
+               zorder=10,
+            )
+
             ejes.set_xlabel("Valor real")
             ejes.set_ylabel("Valor predicho")
 
@@ -1454,7 +1910,8 @@ class VentanaPrincipal(QMainWindow):
             loc="lower left",
             bbox_to_anchor=(0, 1.01),
             borderaxespad=0,
-            ncols=3,
+            ncols=4,
+            fontsize=9,
             facecolor="#333333",
             edgecolor="#777777",
             labelcolor="white",

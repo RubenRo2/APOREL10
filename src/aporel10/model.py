@@ -107,6 +107,22 @@ def calcular_metricas(reales, predichos):
     }
 
 
+def actualizar_descripcion(info_modelo, descripcion):
+    """Guarda la descripción en la información del modelo."""
+    if not isinstance(info_modelo, dict):
+        raise ErrorRegresion(
+            "No hay ningún modelo al que asociar la descripción."
+        )
+
+    if not isinstance(descripcion, str):
+        raise ErrorRegresion(
+            "La descripción debe ser un texto."
+        )
+
+    info_modelo["descripcion"] = descripcion
+    return info_modelo
+
+
 def preparar_grafico(
     modelo,
     entradas,
@@ -161,6 +177,53 @@ def preparar_grafico(
         "test_predicho": pred_test,
         "linea_min": float(valores.min()),
         "linea_max": float(valores.max()),
+    }
+
+
+def preparar_grafico_predichos(y_train, y_test, pred_train, pred_test):
+    """Prepara la comparación entre valores reales y predichos.
+
+    Ajusta una recta a los valores reales y predichos de test.
+    Este ajuste es solo visual y no modifica el modelo original.
+    """
+    train_real = y_train.to_numpy(dtype=float)
+    test_real = y_test.to_numpy(dtype=float)
+
+    train_predicho = np.asarray(pred_train, dtype=float)
+    test_predicho = np.asarray(pred_test, dtype=float)
+
+    valores = np.concatenate((
+        train_real,
+        test_real,
+        train_predicho,
+        test_predicho,
+    ))
+
+    # Ajustar una recta a las predicciones del conjunto de test.
+    ajuste = LinearRegression()
+    ajuste.fit(
+        test_real.reshape(-1, 1),
+        test_predicho
+    )
+
+    # Dos puntos son suficientes para representar una recta.
+    linea_x = np.array([
+        float(valores.min()),
+        float(valores.max())
+    ])
+
+    linea_y = ajuste.predict(linea_x.reshape(-1, 1))
+
+    return {
+        "tipo": "predichos",
+        "train_real": train_real,
+        "train_predicho": train_predicho,
+        "test_real": test_real,
+        "test_predicho": test_predicho,
+        "linea_min": float(valores.min()),
+        "linea_max": float(valores.max()),
+        "linea_x": linea_x,
+        "linea_y": linea_y,
     }
 
 
@@ -283,6 +346,7 @@ def entrenar_regresion_lineal(
             "formula": generar_formula(
                 modelo, entradas, salida, decimales
             ),
+            "descripcion": "",
             "metricas": {
                 "entrenamiento": calcular_metricas(
                     y_train, pred_train
@@ -302,6 +366,9 @@ def entrenar_regresion_lineal(
                 pred_train,
                 pred_test,
             ),
+            "grafico_predichos": preparar_grafico_predichos(
+                y_train, y_test, pred_train, pred_test
+            ),
         }
 
     except (ValueError, TypeError, FloatingPointError) as exc:
@@ -311,3 +378,95 @@ def entrenar_regresion_lineal(
         raise ErrorRegresion(
             f"No se ha podido entrenar el modelo: {exc}"
         ) from exc
+
+
+def predecir_modelo(resultado_modelo, valores):
+    """Predice una salida usando entradas identificadas por su nombre.
+
+    No requiere el dataset original. Valida entradas y utiliza el mismo orden
+    de columnas que se empleó al entrenar el estimador.
+    """
+    if not isinstance(resultado_modelo, dict) or "modelo" not in resultado_modelo:
+        raise ErrorRegresion("No hay un modelo disponible para predecir.")
+
+    entradas = resultado_modelo["entradas"]
+    if not isinstance(valores, dict):
+        raise ErrorRegresion("Los valores de entrada deben ser un diccionario.")
+
+    if set(valores) != set(entradas):
+        raise ErrorRegresion(
+            "Debes introducir un valor para cada columna de entrada."
+        )
+
+    try:
+        fila = {col: float(valores[col]) for col in entradas}
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ErrorRegresion("Las entradas deben ser números válidos.") from exc
+
+    if not np.isfinite(list(fila.values())).all():
+        raise ErrorRegresion("No se permiten valores infinitos ni NaN.")
+
+    try:
+        x = pd.DataFrame([fila], columns=entradas)
+        prediccion = float(resultado_modelo["modelo"].predict(x)[0])
+    except (ValueError, TypeError, IndexError) as exc:
+        raise ErrorRegresion(
+            f"No se pudo realizar la predicción: {exc}"
+        ) from exc
+
+    if not np.isfinite(prediccion):
+        raise ErrorRegresion("El modelo ha generado una predicción no válida.")
+
+    return prediccion
+
+
+def interpretar_valores_prediccion(entradas, textos):
+    """Convierte los textos escritos por el usuario en números.
+
+    Acepta la coma o el punto como separador decimal ("3,5" y "3.5").
+
+    Args:
+        entradas: nombres de las columnas de entrada del modelo.
+        textos: diccionario con el texto escrito para cada entrada.
+
+    Returns:
+        Diccionario con el valor numérico de cada entrada.
+
+    Raises:
+        ErrorRegresion: si falta algún valor o alguno no es numérico. El
+            mensaje indica qué variables fallan.
+    """
+    faltan = []
+    no_validas = []
+    valores = {}
+    for columna in entradas:
+        texto = str(textos.get(columna, "")).strip()
+        if not texto:
+            faltan.append(columna)
+            continue
+        try:
+            numero = float(texto.replace(",", "."))
+        except ValueError:
+            no_validas.append(columna)
+            continue
+        if not np.isfinite(numero):
+            no_validas.append(columna)
+            continue
+        valores[columna] = numero
+
+    mensajes = []
+    if faltan:
+        mensajes.append(f"Faltan valores para: {', '.join(faltan)}.")
+    if no_validas:
+        mensajes.append(
+            "Estos valores no son números válidos: "
+            f"{', '.join(no_validas)}."
+        )
+    if mensajes:
+        raise ErrorRegresion(" ".join(mensajes))
+    return valores
+
+
+def formatear_prediccion(salida, prediccion, decimales=4):
+    """Devuelve el texto '<salida> = <valor>' con los decimales de la fórmula."""
+    return f"{salida} = {prediccion:.{decimales}f}"

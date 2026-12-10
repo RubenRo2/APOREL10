@@ -62,6 +62,35 @@ def test_unico_marca_la_primera_y_solo_admite_una(app):
     assert selector.text() == "c"
 
 
+def test_deshabilitar_conserva_la_seleccion_no_bloqueada(app):
+    selector = SelectorColumnas(multiple=False)
+    selector.establecer_opciones(["a", "b", "c"])
+    selector.seleccionar(["b"])
+
+    selector.deshabilitar_opciones(["a"])
+    assert selector.seleccionadas() == ["b"]
+    assert selector.text() == "b"
+
+
+def test_deshabilitar_desmarca_la_seleccion_bloqueada(app):
+    selector = SelectorColumnas(multiple=False)
+    selector.establecer_opciones(["a", "b", "c"])
+
+    selector.deshabilitar_opciones(["a"])
+    assert selector.seleccionadas() == []
+    assert selector.text() == "Seleccionar..."
+    assert not casillas(selector)[0].isEnabled()
+
+
+def test_deshabilitar_en_multiple_solo_desmarca_las_bloqueadas(app):
+    selector = SelectorColumnas(multiple=True)
+    selector.establecer_opciones(["a", "b", "c"])
+    selector.seleccionar(["a", "c"])
+
+    selector.deshabilitar_opciones(["a"])
+    assert selector.seleccionadas() == ["c"]
+
+
 def test_avisa_una_vez_por_cada_cambio(app):
     avisos = []
     unico = SelectorColumnas(multiple=False)
@@ -183,6 +212,17 @@ def test_validar_usa_la_seleccion_de_los_selectores(ventana):
     assert ventana.boton_separar.isEnabled()
 
 
+def test_elegir_la_salida_antes_que_las_entradas(ventana):
+    ventana.selector_salida.seleccionar(["y"])
+    ventana.selector_entradas.seleccionar(["x"])
+    ventana.selector_entradas.seleccionar(["x", "z"])
+    ventana.validar_variables()
+
+    assert ventana.selector_salida.seleccionadas() == ["y"]
+    assert ventana.avisos == []
+    assert ventana.boton_separar.isEnabled()
+
+
 def test_validar_sin_entradas_muestra_error(ventana):
     ventana.selector_salida.seleccionar(["y"])
     ventana.validar_variables()
@@ -214,6 +254,30 @@ def test_limpiar_interfaz_vacia_los_selectores(ventana):
     assert casillas(ventana.selector_salida) == []
     assert not ventana.selector_entradas.isEnabled()
     assert not ventana.selector_salida.isEnabled()
+    assert not ventana.boton_validar.isEnabled()
+
+
+def test_seleccionar_variables_solo_con_datos_cargados(app, ventana):
+    assert ventana.boton_validar.isEnabled()
+
+    nueva = VentanaPrincipal()
+    assert not nueva.boton_validar.isEnabled()
+    nueva.close()
+
+
+def test_pasos_numerados_en_orden(app):
+    ventana = VentanaPrincipal()
+    titulos = [
+        ventana.grupo_carga.title(),
+        ventana.grupo_variables.title(),
+        ventana.grupo_separacion.title(),
+        ventana.grupo_preprocesado.title(),
+        ventana.grupo_modelo.title(),
+    ]
+    ventana.close()
+
+    assert [titulo.split(".")[0] for titulo in titulos] == [
+        "1", "2", "3", "4", "5"]
 
 
 def abrir_menu(selector):
@@ -419,12 +483,23 @@ def test_rueda_acerca_y_aleja(grafica):
     inicial = limites(grafica)
     ancho_inicial = inicial[1] - inicial[0]
 
+    grafica.canvas_modelo.boton_zoom.click()
+
     evento = mover_rueda(grafica)
     x_min, x_max, _, _ = limites(grafica)
     assert evento.isAccepted()
     assert x_max - x_min == pytest.approx(ancho_inicial * FACTOR_ZOOM_RUEDA)
 
     mover_rueda(grafica, notches=-1)
+    assert limites(grafica) == pytest.approx(inicial)
+
+
+def test_rueda_sin_activar_zoom_ignora_evento(grafica):
+    inicial = limites(grafica)
+
+    evento = mover_rueda(grafica)
+
+    assert not evento.isAccepted()
     assert limites(grafica) == pytest.approx(inicial)
 
 
@@ -575,6 +650,8 @@ GRAFICO_MULTIPLE = {
     "test_predicho": [3.8],
     "linea_min": 1.0,
     "linea_max": 4.0,
+    "linea_x": [4.0, 5.0],
+    "linea_y": [4.1, 5.1],
 }
 
 
